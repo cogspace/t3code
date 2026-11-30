@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { app, BrowserWindow, desktopCapturer, Details, globalShortcut, GPUFeatureStatus, powerMonitor, protocol, screen as electronScreen, session, Session, systemPreferences, WebFrameMain } from 'electron';
+import { app, BrowserWindow, desktopCapturer, Details, globalShortcut, GPUFeatureStatus, powerMonitor, protocol, screen as electronScreen, Session, systemPreferences, WebFrameMain } from 'electron';
 import { addUNCHostToAllowlist, disableUNCAccessRestrictions } from '../../base/node/unc.js';
 import { validatedIpcMain } from '../../base/parts/ipc/electron-main/ipcMain.js';
 import { hostname, release } from 'os';
@@ -98,6 +98,7 @@ import { IWebviewManagerService } from '../../platform/webview/common/webviewMan
 import { WebviewMainService } from '../../platform/webview/electron-main/webviewMainService.js';
 import { AgentsWindowOpenSource, isFolderToOpen, isWorkspaceToOpen, IWindowOpenable } from '../../platform/window/common/window.js';
 import { getAllWindowsExcludingOffscreen, IWindowsMainService, OpenContext } from '../../platform/windows/electron-main/windows.js';
+import { getCodeWorkbenchHost, getCodeWorkbenchSession } from '../../platform/windows/electron-main/workbenchHost.js';
 import { ICodeWindow } from '../../platform/window/electron-main/window.js';
 import { WindowsMainService } from '../../platform/windows/electron-main/windowsMainService.js';
 import { ActiveWindowManager } from '../../platform/windows/node/windowTracker.js';
@@ -272,7 +273,7 @@ export class CodeApplication extends Disposable {
 			'deprecated-sync-clipboard-read',
 		]);
 
-		session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
+		getCodeWorkbenchSession().setPermissionRequestHandler((webContents, permission, callback, details) => {
 			if (isUrlFromWebview(details.requestingUrl)) {
 				return callback(allowedPermissionsInWebview.has(permission));
 			}
@@ -282,7 +283,7 @@ export class CodeApplication extends Disposable {
 			return callback(false);
 		});
 
-		session.defaultSession.setPermissionCheckHandler((webContents, permission, _origin, details) => {
+		getCodeWorkbenchSession().setPermissionCheckHandler((webContents, permission, _origin, details) => {
 			if (isUrlFromWebview(details.requestingUrl)) {
 				return allowedPermissionsInWebview.has(permission);
 			}
@@ -304,7 +305,7 @@ export class CodeApplication extends Disposable {
 			electronScreen.off('display-removed', invalidateScreenSourceCache);
 			electronScreen.off('display-metrics-changed', invalidateScreenSourceCache);
 		}));
-		session.defaultSession.setDisplayMediaRequestHandler(async (request, callback) => {
+		getCodeWorkbenchSession().setDisplayMediaRequestHandler(async (request, callback) => {
 			try {
 				const frame = request.frame;
 				const win = frame ? BrowserWindow.getAllWindows().find(w => w.webContents.mainFrame === frame) : undefined;
@@ -383,6 +384,11 @@ export class CodeApplication extends Disposable {
 				return false;
 			}
 
+			const host = getCodeWorkbenchHost();
+			if (host) {
+				return host.ownsWorkbenchProcess(frame.processId);
+			}
+
 			// Check to see if the request comes from one of the main windows (or shared process) and not from embedded content
 			const windows = getAllWindowsExcludingOffscreen();
 			for (const window of windows) {
@@ -416,7 +422,7 @@ export class CodeApplication extends Disposable {
 			return false;
 		};
 
-		session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
+		getCodeWorkbenchSession().webRequest.onBeforeRequest((details, callback) => {
 			const uri = URI.parse(details.url);
 			if (uri.scheme === Schemas.vscodeWebview) {
 				if (!isAllowedWebviewRequest(uri, details)) {
@@ -459,7 +465,7 @@ export class CodeApplication extends Disposable {
 
 		// Configure SVG header content type properly
 		// https://github.com/microsoft/vscode/issues/97564
-		session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+		getCodeWorkbenchSession().webRequest.onHeadersReceived((details, callback) => {
 			const responseHeaders = details.responseHeaders as Record<string, (string) | (string[])>;
 			const contentTypes = (responseHeaders['content-type'] || responseHeaders['Content-Type']);
 
@@ -488,7 +494,7 @@ export class CodeApplication extends Disposable {
 		//#region Allow CORS for the PRSS CDN
 
 		// https://github.com/microsoft/vscode-remote-release/issues/9246
-		session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+		getCodeWorkbenchSession().webRequest.onHeadersReceived((details, callback) => {
 			if (details.url.startsWith('https://vscode.download.prss.microsoft.com/')) {
 				const responseHeaders = details.responseHeaders ?? Object.create(null);
 
@@ -513,7 +519,7 @@ export class CodeApplication extends Disposable {
 			setCodeCachePath?(path: string): void;
 		};
 
-		const defaultSession = session.defaultSession as unknown as SessionWithCodeCachePathSupport;
+		const defaultSession = getCodeWorkbenchSession() as unknown as SessionWithCodeCachePathSupport;
 		if (typeof defaultSession.setCodeCachePath === 'function' && this.environmentMainService.codeCachePath) {
 			// Make sure to partition Chrome's code cache folder
 			// in the same way as our code cache path to help
@@ -565,6 +571,10 @@ export class CodeApplication extends Disposable {
 		// !!! DO NOT CHANGE without consulting the documentation !!!
 		//
 		app.on('web-contents-created', (event, contents) => {
+			const host = getCodeWorkbenchHost();
+			if (host && contents.session !== host.session) {
+				return;
+			}
 
 			// Auxiliary Window: delegate to `AuxiliaryWindow` class
 			if (contents?.opener?.url.startsWith(`${Schemas.vscodeFileResource}://${VSCODE_AUTHORITY}/`)) {
@@ -772,7 +782,9 @@ export class CodeApplication extends Disposable {
 		appInstantiationService.invokeFunction(accessor => this.initChannels(accessor, mainProcessElectronServer, sharedProcessClient));
 
 		// Setup Protocol URL Handlers
-		const initialProtocolUrls = await appInstantiationService.invokeFunction(accessor => this.setupProtocolUrlHandlers(accessor, mainProcessElectronServer));
+		const initialProtocolUrls = getCodeWorkbenchHost()
+			? undefined
+			: await appInstantiationService.invokeFunction(accessor => this.setupProtocolUrlHandlers(accessor, mainProcessElectronServer));
 
 		// Signal phase: ready - before opening first window
 		this.lifecycleMainService.phase = LifecycleMainPhase.Ready;
@@ -1469,6 +1481,19 @@ export class CodeApplication extends Disposable {
 		// Utility Process Worker
 		const utilityProcessWorkerChannel = ProxyChannel.fromService(accessor.get(IUtilityProcessWorkerMainService), disposables);
 		mainProcessElectronServer.registerChannel(ipcUtilityProcessWorkerChannelName, utilityProcessWorkerChannel);
+	}
+
+	async openEmbeddedFolder(folder: string): Promise<void> {
+		if (!getCodeWorkbenchHost() || !this.windowsMainService) {
+			throw new Error('The embedded workbench is unavailable.');
+		}
+
+		await this.windowsMainService.open({
+			context: OpenContext.API,
+			cli: { ...this.environmentMainService.args, _: [] },
+			urisToOpen: [{ folderUri: URI.file(folder) }],
+			forceReuseWindow: true,
+		});
 	}
 
 	private async openFirstWindow(accessor: ServicesAccessor, initialProtocolUrls: IInitialProtocolUrls | undefined): Promise<ICodeWindow[]> {

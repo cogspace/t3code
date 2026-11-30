@@ -1,17 +1,20 @@
 # Code - OSS Editor tab
 
-In the Linux desktop app, the Editor tab opens a Code - OSS desktop workbench for the active thread's local folder. For a worktree-backed thread, that folder is its worktree. The tab includes Explorer, the editor, and the built-in terminal. Its separate Code - OSS profile starts with AI features disabled. Workspace Trust still applies.
+The Linux desktop development build can host the Code - OSS workbench in the Editor tab. The desktop workbench includes Explorer, the editor, and the integrated terminal. It uses its own Electron session and profile, with Code - OSS AI features disabled by default. Workspace Trust still applies.
 
-## Enable the Editor tab
+## Build and open the workbench
 
-Use a local Code - OSS build and install `xdotool`, `xprop`, and `setpriv` (from util-linux). The desktop launcher must replace itself with the Code - OSS desktop process so T3 can find its window. For Arch's Code - OSS package, use the included launcher. Override `T3_CODE_OSS_ELECTRON` and `T3_CODE_OSS_ENTRY` if the package uses other paths.
-
-From the fork checkout, run:
+The Code - OSS source is checked into `vendor/code-oss` at upstream release 1.138.0. Build its development workbench with its own Node.js and npm toolchain. Node.js 24 is required.
 
 ```sh
-T3_CODE_OSS_EXECUTABLE="$PWD/apps/desktop/scripts/launch-code-oss.sh" pnpm run dev:desktop
+cd vendor/code-oss
+npm ci
+npm run transpile-client
+npm run build-fast-extensions
+cd ../..
+pnpm run dev:desktop
 ```
 
-In a local thread, open the right panel and choose **+ → Editor**. Maximize the panel from its toolbar when you want more room. Switching tabs hides the editor. Reopening it in the same folder brings back its existing window while T3 is running.
+In a local thread, open the right panel and choose **+ → Editor**. Maximize the panel when you want more room. The Editor follows the folder or worktree of the active thread.
 
-The feature uses X11 child windows and also works under XWayland. The fork's development launcher selects X11 when the feature is enabled. For a packaged build, start the desktop executable with `--ozone-platform=x11` and set `T3_CODE_OSS_EXECUTABLE` to the absolute launcher path. Web, mobile, and remote project folders do not offer the tab.
+This source build runs in a native Electron view in T3's window. The native view uses the desktop workbench and its local services. The Editor tab is currently available in the Linux development build with compiled Code - OSS sources present.

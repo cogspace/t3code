@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { session } from 'electron';
+import { getCodeWorkbenchSession } from '../../windows/electron-main/workbenchHost.js';
 import { Disposable, IDisposable, toDisposable } from '../../../base/common/lifecycle.js';
 import { COI, FileAccess, Schemas, CacheControlheaders, DocumentPolicyheaders } from '../../../base/common/network.js';
 import { basename, extname, normalize } from '../../../base/common/path.js';
@@ -49,7 +49,7 @@ export class ProtocolMainService extends Disposable implements IProtocolMainServ
 	}
 
 	private handleProtocols(): void {
-		const { defaultSession } = session;
+		const defaultSession = getCodeWorkbenchSession();
 
 		// Register vscode-file:// handler
 		defaultSession.protocol.registerFileProtocol(Schemas.vscodeFileResource, (request, callback) => this.handleResourceRequest(request, callback));
@@ -80,11 +80,11 @@ export class ProtocolMainService extends Disposable implements IProtocolMainServ
 	}
 
 	registerManagedRemoteResourceProtocol(requestRemoteResource: (url: URI) => Promise<NodeRemoteResourceResponse>): void {
-		session.defaultSession.protocol.registerBufferProtocol(
+		getCodeWorkbenchSession().protocol.registerBufferProtocol(
 			Schemas.vscodeManagedRemoteResource,
 			createManagedRemoteResourceRequestHandler(requestRemoteResource, this.logService)
 		);
-		this._register(toDisposable(() => session.defaultSession.protocol.unregisterProtocol(Schemas.vscodeManagedRemoteResource)));
+		this._register(toDisposable(() => getCodeWorkbenchSession().protocol.unregisterProtocol(Schemas.vscodeManagedRemoteResource)));
 	}
 
 	//#region file://

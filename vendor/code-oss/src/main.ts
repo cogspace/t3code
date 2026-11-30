@@ -216,7 +216,8 @@ async function startup(codeCachePath: string | undefined, nlsConfig: INLSConfigu
 	await bootstrapESM();
 
 	// Load Main
-	await import('./vs/code/electron-main/main.js');
+	const { startCodeMain } = await import('./vs/code/electron-main/main.js');
+	startCodeMain();
 	perf.mark('code/didRunMainBundle');
 }
 

@@ -26,6 +26,7 @@ import { ProxyChannel } from '../../base/parts/ipc/common/ipc.js';
 import { Client as NodeIPCClient } from '../../base/parts/ipc/common/ipc.net.js';
 import { connect as nodeIPCConnect, serve as nodeIPCServe, Server as NodeIPCServer, XDG_RUNTIME_DIR } from '../../base/parts/ipc/node/ipc.net.js';
 import { CodeApplication } from './app.js';
+import { ICodeWorkbenchHost, setCodeWorkbenchHost } from '../../platform/windows/electron-main/workbenchHost.js';
 import { localize } from '../../nls.js';
 import { IConfigurationService } from '../../platform/configuration/common/configuration.js';
 import { ConfigurationService } from '../../platform/configuration/common/configurationService.js';
@@ -90,6 +91,8 @@ import { LINUX_SYSTEM_POLICY_FILE_PATH } from '../../base/common/policy.js';
  */
 class CodeMain {
 
+	constructor(private readonly embeddedArgs?: string[]) { }
+
 	main(): void {
 		try {
 			this.startup();
@@ -99,7 +102,7 @@ class CodeMain {
 		}
 	}
 
-	private async startup(): Promise<void> {
+	async startup(): Promise<CodeApplication | undefined> {
 
 		// Set the error handler early enough so that we are not getting the
 		// default electron error dialog popping up
@@ -122,7 +125,7 @@ class CodeMain {
 			}
 
 			// Startup
-			await instantiationService.invokeFunction(async accessor => {
+			return await instantiationService.invokeFunction(async accessor => {
 				const logService = accessor.get(ILogService);
 				const lifecycleMainService = accessor.get(ILifecycleMainService);
 				const fileService = accessor.get(IFileService);
@@ -157,10 +160,17 @@ class CodeMain {
 					return;
 				}
 
-				return instantiationService.createInstance(CodeApplication, mainProcessNodeIpcServer, instanceEnvironment).startup();
+				const application = instantiationService.createInstance(CodeApplication, mainProcessNodeIpcServer, instanceEnvironment);
+				await application.startup();
+				return application;
 			});
 		} catch (error) {
+			if (this.embeddedArgs) {
+				throw error;
+			}
+
 			instantiationService.invokeFunction(this.quit, error);
+			return undefined;
 		}
 	}
 
@@ -584,7 +594,7 @@ class CodeMain {
 	private resolveArgs(): NativeParsedArgs {
 
 		// Parse arguments
-		const args = this.validatePaths(parseMainProcessArgv(process.argv));
+		const args = this.validatePaths(parseMainProcessArgv(this.embeddedArgs ?? process.argv));
 
 		if (args.wait && !args.waitMarkerFilePath) {
 			// If we are started with --wait create a random temporary file
@@ -719,6 +729,15 @@ class CodeMain {
 	//#endregion
 }
 
-// Main Startup
-const code = new CodeMain();
-code.main();
+export function startCodeMain(): void {
+	new CodeMain().main();
+}
+
+export async function startEmbeddedCodeMain(host: ICodeWorkbenchHost, args: string[]): Promise<(folder: string) => Promise<void>> {
+	setCodeWorkbenchHost(host);
+	const application = await new CodeMain(args).startup();
+	if (!application) {
+		throw new Error('Unable to start embedded Code - OSS.');
+	}
+	return folder => application.openEmbeddedFolder(folder);
+}

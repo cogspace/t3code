@@ -443,13 +443,9 @@ function resolveElectronPath() {
 
 export function resolveElectronLaunchCommand(args = []) {
   const electronPath = resolveElectronPath();
-  const codeOssArgs =
-    hostPlatform === "linux" && NodePath.isAbsolute(process.env.T3_CODE_OSS_EXECUTABLE ?? "")
-      ? ["--ozone-platform=x11"]
-      : [];
   return {
     electronPath,
-    args: [...resolveLinuxSandboxArgs(electronPath), ...codeOssArgs, ...args],
+    args: [...resolveLinuxSandboxArgs(electronPath), ...args],
   };
 }
 
