@@ -24,3 +24,7 @@ This source build runs in a native Electron view in T3's window. The native view
 File links in chat open in the Editor when the file is in the active local workspace. If a link points to a file from another branch, open the checkout that contains it before following the link.
 
 Ask the agent to open a file or a specific line, or select text in the Editor and ask about your selection. The agent can use `editor_open` and `editor_context` while your thread is open in the local desktop app. It can see the open workspace files, the active file, and the selected text, including unsaved edits.
+
+## Install extensions
+
+Open **Extensions** in the workbench to browse the Open VSX Registry. You can also run **Extensions: Install from VSIX** from the workbench's command palette. The embedded editor has its own extension profile, so extensions installed in another editor need to be installed here too.

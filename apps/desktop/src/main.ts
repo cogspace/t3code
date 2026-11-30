@@ -251,7 +251,11 @@ const layerDesktopApplicationRuntime = layerDesktopApplication.pipe(
 // Pre-ready setup and Clerk must not yield before Clerk registers its scheme.
 const layerDesktopRuntime = layerDesktopClerk.pipe(
   Layer.flatMap((clerkContext) =>
-    layerDesktopApplicationRuntime.pipe(Layer.provideMerge(Layer.succeedContext(clerkContext))),
+    layerDesktopApplicationRuntime.pipe(
+      Layer.provideMerge(Layer.succeedContext(clerkContext)),
+      // Electron replaces the renderer's fetch scheme list on each registration.
+      Layer.provideMerge(ElectronProtocol.layerSchemePrivileges),
+    ),
   ),
   Layer.provideMerge(DesktopPreReadyPlatform.layer),
 );
