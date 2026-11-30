@@ -1,3 +1,4 @@
+import { DesktopEditorLocation } from "./desktopEditor.ts";
 import * as Schema from "effect/Schema";
 import type { DatabaseMigrationProgress } from "./server.ts";
 import type { PreviewCaptureFailureEncoded } from "./previewCapture.ts";
@@ -1120,6 +1121,7 @@ export const DesktopCodeOssSurface = Schema.Union([
   Schema.Struct({
     owner: TrimmedNonEmptyString,
     workspace: TrimmedNonEmptyString,
+    threadId: TrimmedNonEmptyString,
     bounds: Schema.Struct({
       x: Schema.Finite,
       y: Schema.Finite,
@@ -1132,9 +1134,26 @@ export const DesktopCodeOssSurface = Schema.Union([
 ]);
 export type DesktopCodeOssSurface = typeof DesktopCodeOssSurface.Type;
 
+export const DesktopEditorContext = Schema.Struct({
+  owner: TrimmedNonEmptyString,
+  thread: Schema.NullOr(
+    Schema.Struct({ threadId: TrimmedNonEmptyString, workspace: TrimmedNonEmptyString }),
+  ),
+});
+export type DesktopEditorContext = typeof DesktopEditorContext.Type;
+
+export const DesktopEditorOpenRequest = Schema.Struct({
+  threadId: TrimmedNonEmptyString,
+  location: DesktopEditorLocation,
+});
+export type DesktopEditorOpenRequest = typeof DesktopEditorOpenRequest.Type;
+
 export interface DesktopBridge {
   codeOss?: {
     readonly setSurface: (surface: DesktopCodeOssSurface) => Promise<string | null>;
+    readonly setContext: (context: DesktopEditorContext) => Promise<void>;
+    readonly openFile: (request: DesktopEditorOpenRequest) => Promise<string | null>;
+    readonly onOpen: (listener: (threadId: string) => void) => () => void;
   };
   getAppBranding: () => DesktopAppBranding | null;
   getDatabaseMigrationProgress?: () => Promise<DatabaseMigrationProgress | null>;

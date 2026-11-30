@@ -43,6 +43,8 @@ import {
 import {
   codeOssAvailable,
   setCodeOssSurface,
+  setCodeOssContext,
+  openCodeOssFile,
   getAppBranding,
   getDatabaseMigrationProgress,
   getLocalEnvironmentBootstraps,
@@ -111,6 +113,8 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handleSync(getAppBranding);
   yield* ipc.handleSync(codeOssAvailable);
   yield* ipc.handle(setCodeOssSurface);
+  yield* ipc.handle(setCodeOssContext);
+  yield* ipc.handle(openCodeOssFile);
   yield* ipc.handle(getDatabaseMigrationProgress);
   yield* installRelayTelemetryEnabled();
   yield* ipc.handleSync(getSystemLocale);

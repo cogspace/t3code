@@ -17,7 +17,11 @@ import {
 } from "@t3tools/shared/markdownLinks";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { taskListMarkerOffset } from "@t3tools/shared/markdownTaskEdits";
-import { isHostPath, resolveWorkspaceFilePath } from "@t3tools/shared/path";
+import {
+  isHostPath,
+  resolveWorkspaceFilePath,
+  workspaceRelativeFilePath,
+} from "@t3tools/shared/path";
 import { usePullRequestLinking } from "~/hooks/usePullRequestLinking";
 import {
   AuthFilesystemReadScope,
@@ -151,7 +155,7 @@ import {
 import { isElectron } from "../env";
 import { readLocalApi } from "../localApi";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { hostEnvironmentIdAtom } from "../state/primaryEnvironment";
+import { hostEnvironmentIdAtom, localEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { cn } from "../lib/utils";
 import { resolveRemoteOpenState, useRemoteOpenResolution } from "../remoteOpen";
 import { rightPanelHostRef, useRightPanelStore } from "../rightPanelStore";
@@ -662,6 +666,7 @@ function useChatMarkdownState(
   const canOperateHost = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canOperatePreview = useEnvironmentScope(environmentId, AuthPreviewOperateScope);
   const isClientHost = useAtomValue(clientHostEnvironmentAtom(environmentId));
+  const localEnvironmentId = useAtomValue(localEnvironmentIdAtom);
   const remoteOpen = useRemoteOpenResolution(environmentId);
   const downloadFile = useFileDownload(environmentId);
   const canUseShellActions =
@@ -976,16 +981,48 @@ function useChatMarkdownState(
       projects.find(
         (project) => project.environmentId === environmentId && project.id === shell?.projectId,
       )?.workspaceRoot;
-    const openAt = (path: string) =>
-      useRightPanelStore
-        .getState()
-        .openFile(
-          threadRef,
-          cwd && panelRoot !== undefined && cwd !== panelRoot
-            ? resolveWorkspaceFilePath(path, cwd)
-            : path,
-          fileLinkMeta.line,
-        );
+    const openAt = (path: string) => {
+      const tabPath =
+        cwd && panelRoot !== undefined && cwd !== panelRoot
+          ? resolveWorkspaceFilePath(path, cwd)
+          : path;
+      const absolutePath = panelRoot && resolveWorkspaceFilePath(tabPath, panelRoot);
+      const editor = window.desktopBridge?.codeOss;
+      const editorThread = rightPanelHostRef(threadRef);
+      if (
+        editor &&
+        editor.openFile &&
+        environmentId === localEnvironmentId &&
+        absolutePath &&
+        workspaceRelativeFilePath(absolutePath, panelRoot) !== null
+      ) {
+        const showError = (description: string) =>
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: gt("Unable to open file"),
+              description,
+            }),
+          );
+        void editor
+          .openFile({
+            threadId: editorThread.threadId,
+            location: {
+              path: absolutePath,
+              ...(fileLinkMeta.line === undefined ? {} : { line: fileLinkMeta.line }),
+              ...(fileLinkMeta.column === undefined ? {} : { column: fileLinkMeta.column }),
+            },
+          })
+          .then(
+            (error) => {
+              if (error !== null) showError(error);
+            },
+            (error: unknown) => showError(thrownErrorMessage(error, m) ?? gt("An error occurred.")),
+          );
+        return;
+      }
+      useRightPanelStore.getState().openFile(threadRef, tabPath, fileLinkMeta.line);
+    };
     if (
       fileLinkMeta.workspaceLookupPath === null ||
       !cwd ||

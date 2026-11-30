@@ -1,3 +1,4 @@
+import { useCodeOssEditor } from "./chat/useCodeOssEditor";
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useGT, useMessages } from "gt-react";
@@ -1907,6 +1908,7 @@ export default function ChatView(props: ChatViewProps) {
     openInEnvironmentId === localEnvironmentId
       ? activeWorkspaceRoot
       : undefined;
+  useCodeOssEditor(embedded ? null : activeThreadRef, codeOssWorkspace);
   const activeTerminalLaunchContext =
     terminalUiLaunchContext?.threadId === activeThreadId ? terminalUiLaunchContext : null;
   const liveIsGitRepo = gitStatusQuery.data?.isRepo;

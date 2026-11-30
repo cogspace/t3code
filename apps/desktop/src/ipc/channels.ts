@@ -1,4 +1,7 @@
 export const CODE_OSS_AVAILABLE_CHANNEL = "desktop:code-oss-available";
+export const CODE_OSS_CONTEXT_CHANNEL = "desktop:code-oss-context";
+export const CODE_OSS_OPEN_CHANNEL = "desktop:code-oss-open";
+export const CODE_OSS_ACTIVATE_CHANNEL = "desktop:code-oss-activate";
 export const CODE_OSS_SURFACE_CHANNEL = "desktop:code-oss-surface";
 export const PICK_FOLDER_CHANNEL = "desktop:pick-folder";
 export const TO_LOCAL_BACKEND_PATH_CHANNEL = "desktop:to-local-backend-path";

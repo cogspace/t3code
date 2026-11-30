@@ -460,6 +460,7 @@ export interface IOSConfiguration {
 
 export interface INativeWindowConfiguration extends IWindowConfiguration, NativeParsedArgs, ISandboxConfiguration {
 	mainPid: number;
+	t3EmbeddedWorkbench?: boolean;
 	handle?: VSBuffer;
 
 	machineId: string;

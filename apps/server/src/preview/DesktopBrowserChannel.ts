@@ -4,11 +4,15 @@ import * as NodeStream from "@effect/platform-node/NodeStream";
 import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
 import {
   DesktopBrowserCommand,
+  DesktopEditorError,
+  type DesktopEditorAction,
+  type DesktopEditorResult,
   DesktopBrowserEvent,
   type DesktopBrowserCommand as DesktopBrowserCommandType,
   type PreviewAutomationLoadError,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -40,6 +44,10 @@ export class DesktopBrowserChannel extends Context.Service<
   DesktopBrowserChannel,
   {
     readonly available: boolean;
+    readonly editor: (
+      threadId: string,
+      action: DesktopEditorAction,
+    ) => Effect.Effect<DesktopEditorResult, DesktopEditorError>;
     /** Subscribe before checking so concurrent attaches cannot be missed. */
     readonly awaitAttached: (key: DesktopTabKey, timeout: Duration.Input) => Effect.Effect<boolean>;
     readonly detached: Stream.Stream<DesktopTabKey>;
@@ -72,11 +80,19 @@ const make = Effect.gen(function* () {
   const shownReports = yield* PubSub.unbounded<string>();
   const loadFailures = new Map<string, PreviewAutomationLoadError>();
   const inbound = new Map<string, Queue.Queue<string>>();
+  const editorRequests = new Map<string, Deferred.Deferred<DesktopEditorResult>>();
   const writeLock = yield* Semaphore.make(1);
 
   if (inputFd === undefined || controlFd === undefined) {
     return DesktopBrowserChannel.of({
       available: false,
+      editor: Effect.fn("DesktopBrowserChannel.editor")(() =>
+        Effect.fail(
+          new DesktopEditorError({
+            message: "The integrated editor requires the local T3 desktop app with Code - OSS.",
+          }),
+        ),
+      ),
       awaitAttached: Effect.fn("DesktopBrowserChannel.awaitAttached")(function () {
         return Effect.succeed(false);
       }),
@@ -127,6 +143,10 @@ const make = Effect.gen(function* () {
     Stream.runForEach((decoded) => {
       if (Option.isNone(decoded)) return Effect.void;
       const event = decoded.value;
+      if (event.type === "editorResult") {
+        const request = editorRequests.get(event.requestId);
+        return request ? Deferred.succeed(request, event.result) : Effect.void;
+      }
       const key = { threadId: event.threadId, tabId: event.tabId };
       const id = keyOf(key);
       switch (event.type) {
@@ -234,6 +254,32 @@ const make = Effect.gen(function* () {
 
   return DesktopBrowserChannel.of({
     available: true,
+    editor: Effect.fn("DesktopBrowserChannel.editor")(function* (threadId, action) {
+      const requestId = NodeCrypto.randomUUID();
+      const response = yield* Deferred.make<DesktopEditorResult>();
+      return yield* Effect.acquireUseRelease(
+        Effect.sync(() => editorRequests.set(requestId, response)),
+        () =>
+          Effect.andThen(
+            command({ type: "editor", requestId, threadId, action }),
+            Deferred.await(response),
+          ).pipe(
+            Effect.timeoutOrElse({
+              duration: "26 seconds",
+              orElse: () =>
+                Effect.fail(
+                  new DesktopEditorError({
+                    message: "The local T3 desktop editor did not answer.",
+                  }),
+                ),
+            }),
+          ),
+        () =>
+          Effect.sync(() => {
+            editorRequests.delete(requestId);
+          }),
+      );
+    }),
     awaitAttached: Effect.fn("DesktopBrowserChannel.awaitAttached")(function (key, timeout) {
       return Effect.scoped(
         Effect.gen(function* () {

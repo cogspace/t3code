@@ -16,6 +16,7 @@ import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import { runEditorAction } from "../window/CodeOssSurface.ts";
 import { createCdpRelayConnection, type CdpRelayConnection } from "./CdpRelay.ts";
 import {
   type FrameDetachWatch,
@@ -815,6 +816,22 @@ export const make = Effect.gen(function* () {
     Effect.sync(() => {
       const command = decodeCommand(line);
       if (Option.isNone(command)) return;
+      if (command.value.type === "editor") {
+        const { requestId, threadId, action } = command.value;
+        void runEditorAction(threadId, action).then(
+          (result) => emit({ type: "editorResult", requestId, result }),
+          (error: unknown) =>
+            emit({
+              type: "editorResult",
+              requestId,
+              result: {
+                type: "error",
+                message: error instanceof Error ? error.message : String(error),
+              },
+            }),
+        );
+        return;
+      }
       if (command.value.type === "turn") {
         if (command.value.active) agentTurns.add(command.value.threadId);
         else endAgentTurn(command.value.threadId);

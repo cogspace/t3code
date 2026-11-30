@@ -1303,6 +1303,9 @@ export class CodeWindow extends BaseWindow implements ICodeWindow {
 	}
 
 	private updateConfiguration(configuration: INativeWindowConfiguration, options: ILoadOptions): void {
+		if (getCodeWorkbenchHost()) {
+			configuration.t3EmbeddedWorkbench = true;
+		}
 
 		// If this window was loaded before from the command line
 		// (as indicated by VSCODE_CLI environment), make sure to

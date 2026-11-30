@@ -96,6 +96,7 @@ export function RightPanelSurfaceContent(props: {
     case "editor":
       return (
         <CodeOssPanel
+          threadId={threadRef.threadId}
           workspace={props.codeOssWorkspace}
           visible={visible && props.activeSurfaceId === surface.id}
         />

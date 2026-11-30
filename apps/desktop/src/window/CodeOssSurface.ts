@@ -1,4 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Workbench bootstrap uses native Electron and its on-disk assets.
+import * as NodeCrypto from "node:crypto";
+import * as NodeEvents from "node:events";
+import * as Schema from "effect/Schema";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -10,7 +13,19 @@ import {
   type BrowserWindowConstructorOptions,
   type Session,
 } from "electron";
-import type { DesktopCodeOssSurface } from "@t3tools/contracts";
+import {
+  DesktopEditorResult,
+  type DesktopCodeOssSurface,
+  type DesktopEditorAction,
+  type DesktopEditorContext,
+} from "@t3tools/contracts";
+import { CODE_OSS_ACTIVATE_CHANNEL } from "../ipc/channels.ts";
+
+const WORKBENCH_READY = "vscode:t3-workbench-ready";
+const WORKBENCH_REQUEST = "vscode:t3-workbench-request";
+const WORKBENCH_RESULT = "vscode:t3-workbench-result";
+const decodeResult = Schema.decodeUnknownSync(DesktopEditorResult);
+const changed = new NodeEvents.EventEmitter();
 
 const workbenchRoot = NodePath.resolve(__dirname, "../../../vendor/code-oss/out");
 
@@ -47,12 +62,124 @@ type Host = {
   target: Target | null;
   view: WebContentsView | null;
   workspace: string | null;
+  workbenchWorkspace: string | null;
+  threadId: string | null;
   start: Promise<(workspace: string) => Promise<void>> | null;
   pending: Promise<void>;
 };
 
 let owner: BrowserWindow | undefined;
 let host: Host | undefined;
+let context: (DesktopEditorContext & { window: BrowserWindow }) | undefined;
+
+export function setEditorContext(window: BrowserWindow, next: DesktopEditorContext): void {
+  if (!next.thread && context?.owner !== next.owner) return;
+  context = { ...next, window };
+  changed.emit("change");
+}
+
+function awaitWorkbench(
+  active: NonNullable<typeof context>,
+  threadId: string,
+  workspace: string,
+): Promise<{ state: Host; view: WebContentsView }> {
+  return new Promise((resolve, reject) => {
+    const signal = AbortSignal.timeout(15_000);
+    const cleanup = () => {
+      changed.off("change", check);
+      signal.removeEventListener("abort", timeout);
+    };
+    const timeout = () => {
+      cleanup();
+      reject(new Error("Code - OSS did not become ready for this workspace."));
+    };
+    const check = () => {
+      if (context !== active || active.window.isDestroyed()) {
+        cleanup();
+        reject(new Error("The active T3 thread changed."));
+        return;
+      }
+      const state = host;
+      if (state?.threadId === threadId && state.workbenchWorkspace === workspace && state.view) {
+        cleanup();
+        resolve({ state, view: state.view });
+      }
+    };
+    changed.on("change", check);
+    signal.addEventListener("abort", timeout, { once: true });
+    check();
+  });
+}
+
+function insideWorkspace(workspace: string, filePath: string): boolean {
+  const relative = NodePath.relative(workspace, filePath);
+  return (
+    relative !== ".." && !relative.startsWith(`..${NodePath.sep}`) && !NodePath.isAbsolute(relative)
+  );
+}
+
+export async function runEditorAction(
+  threadId: string,
+  action: DesktopEditorAction,
+): Promise<DesktopEditorResult> {
+  const active = context;
+  if (!active?.thread || active.thread.threadId !== threadId || active.window.isDestroyed()) {
+    throw new Error("Open this thread in the local T3 desktop window first.");
+  }
+  const workspace = await NodeFSP.realpath(active.thread.workspace);
+  if (action.type === "open") {
+    const location = action.location;
+    const requested = NodePath.resolve(active.thread.workspace, location.path);
+    const path = await NodeFSP.realpath(requested).catch(() => null);
+    if (!path || !(await NodeFSP.stat(path).catch(() => null))?.isFile()) {
+      throw new Error(`File does not exist or is inaccessible: ${requested}`);
+    }
+    if (!insideWorkspace(workspace, path)) {
+      throw new Error(`The file is outside this thread's workspace: ${requested}`);
+    }
+    action = { type: "open", location: { ...location, path } };
+    if (context !== active) throw new Error("The active T3 thread changed.");
+    active.window.webContents.send(CODE_OSS_ACTIVATE_CHANNEL, threadId);
+  } else if (host?.threadId !== threadId || !host.view) {
+    throw new Error("Open the Code - OSS Editor tab for this thread first.");
+  }
+  const { state, view } = await awaitWorkbench(active, threadId, workspace);
+  const contents = view.webContents;
+  if (contents.isDestroyed()) throw new Error("The Code - OSS workbench closed.");
+  const requestId = NodeCrypto.randomUUID();
+  const result = await new Promise<DesktopEditorResult>((resolve, reject) => {
+    const signal = AbortSignal.timeout(8_000);
+    const timeout = () => {
+      cleanup();
+      reject(new Error("Code - OSS did not answer the editor request."));
+    };
+    const cleanup = () => {
+      signal.removeEventListener("abort", timeout);
+      contents.ipc.removeListener(WORKBENCH_RESULT, receive);
+    };
+    const receive = (event: Electron.IpcMainEvent, id: unknown, value: unknown) => {
+      if (id !== requestId || event.senderFrame !== contents.mainFrame) return;
+      cleanup();
+      try {
+        resolve(decodeResult(value));
+      } catch (error) {
+        reject(error);
+      }
+    };
+    contents.ipc.on(WORKBENCH_RESULT, receive);
+    signal.addEventListener("abort", timeout, { once: true });
+    try {
+      contents.send(WORKBENCH_REQUEST, requestId, workspace, action);
+    } catch (error) {
+      cleanup();
+      reject(error);
+    }
+  });
+  if (context !== active || state.threadId !== threadId || state.workbenchWorkspace !== workspace) {
+    throw new Error("The active editor workspace changed.");
+  }
+  return result;
+}
 
 export function codeOssAvailable(platform: NodeJS.Platform): boolean {
   return (
@@ -75,6 +202,16 @@ function createWorkbenchWindow(
   view.setVisible(false);
   window.contentView.addChildView(view);
   const contents = view.webContents;
+  contents.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
+    if (!isMainFrame || isSameDocument) return;
+    state.workbenchWorkspace = null;
+    changed.emit("change");
+  });
+  contents.ipc.on(WORKBENCH_READY, (event, workspace: unknown) => {
+    if (event.senderFrame !== contents.mainFrame || typeof workspace !== "string") return;
+    state.workbenchWorkspace = workspace;
+    changed.emit("change");
+  });
   window.once("closed", () => {
     if (!contents.isDestroyed()) contents.close();
   });
@@ -192,6 +329,8 @@ async function renderSurface(window: BrowserWindow, state: Host, stateDir: strin
     if (workspace !== state.workspace) await open(workspace);
   }
   state.workspace = workspace;
+  state.threadId = target.threadId;
+  changed.emit("change");
   if (state.target !== target) return;
   const view = state.view;
   if (view === null || view.webContents.isDestroyed()) throw new Error("Code - OSS did not open.");
@@ -219,6 +358,8 @@ export async function setCodeOssSurface(
     target: null,
     view: null,
     workspace: null,
+    workbenchWorkspace: null,
+    threadId: null,
     start: null,
     pending: Promise.resolve(),
   });

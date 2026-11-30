@@ -1,3 +1,5 @@
+import { DesktopBrowserCommand } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeStream from "@effect/platform-node/NodeStream";
 import { expect, it } from "@effect/vitest";
@@ -8,8 +10,11 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import { vi } from "vite-plus/test";
 
+import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import * as ServerConfig from "../config.ts";
 import * as DesktopBrowserChannel from "./DesktopBrowserChannel.ts";
+
+const decodeCommand = Schema.decodeUnknownSync(Schema.fromJsonString(DesktopBrowserCommand));
 
 vi.mock("@effect/platform-node/NodeStream", () => ({ fromReadable: vi.fn() }));
 vi.mock("node:net", () => ({
@@ -17,6 +22,73 @@ vi.mock("node:net", () => ({
     destroy() {}
   },
 }));
+
+it.effect("round-trips a thread-scoped editor request over the inherited desktop channel", () =>
+  Effect.gen(function* () {
+    const input = yield* Queue.unbounded<Uint8Array>();
+    vi.mocked(NodeStream.fromReadable).mockReturnValue(Stream.fromQueue(input));
+    const config = yield* ServerConfig.ServerConfig;
+    const state = {
+      openFiles: ["/workspace/a.ts"],
+      activeFile: "/workspace/a.ts",
+      selection: {
+        path: "/workspace/a.ts",
+        startLine: 2,
+        startColumn: 1,
+        endLine: 3,
+        endColumn: 7,
+        text: "unsaved selection",
+        truncated: false,
+      },
+    };
+    using write = vi
+      .spyOn(DesktopTelemetryReceiver, "writeAllToFileDescriptor")
+      .mockImplementation((fd, data) =>
+        Effect.gen(function* () {
+          expect(fd).toBe(42);
+          const command = decodeCommand(data.toString());
+          expect(command).toMatchObject({
+            type: "editor",
+            threadId: "thread-1",
+            action: { type: "inspect" },
+          });
+          if (command.type !== "editor") throw new Error("Expected an editor command.");
+          yield* Queue.offer(
+            input,
+            new TextEncoder().encode(
+              `${JSON.stringify({
+                type: "editorResult",
+                requestId: command.requestId,
+                result: { type: "state", state },
+              })}\n`,
+            ),
+          );
+        }),
+      );
+    yield* Effect.gen(function* () {
+      const channel = yield* DesktopBrowserChannel.DesktopBrowserChannel;
+      expect(yield* channel.editor("thread-1", { type: "inspect" })).toEqual({
+        type: "state",
+        state,
+      });
+      expect(write).toHaveBeenCalledOnce();
+    }).pipe(
+      Effect.provide(
+        DesktopBrowserChannel.layer.pipe(
+          Layer.provide(
+            ServerConfig.layer({ ...config, desktopBrowserFd: 41, desktopBrowserControlFd: 42 }),
+          ),
+        ),
+      ),
+    );
+  }).pipe(
+    Effect.provide(
+      ServerConfig.layerTest(process.cwd(), { prefix: "desktop-editor-channel-" }).pipe(
+        Layer.provide(NodeServices.layer),
+      ),
+    ),
+  ),
+);
 
 it.effect("protects unknown desktop visibility until an explicit hidden report arrives", () =>
   Effect.gen(function* () {

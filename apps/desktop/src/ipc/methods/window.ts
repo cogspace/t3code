@@ -1,6 +1,8 @@
 import {
   ContextMenuItemSchema,
   DesktopCodeOssSurface,
+  DesktopEditorContext,
+  DesktopEditorOpenRequest,
   ContextMenuSource,
   DesktopAppBrandingSchema,
   DatabaseMigrationProgress,
@@ -95,6 +97,31 @@ export const codeOssAvailable = DesktopIpc.makeSyncIpcMethod({
     const { platform } = yield* DesktopEnvironment.DesktopEnvironment;
     return CodeOssSurface.codeOssAvailable(platform);
   }),
+});
+
+export const setCodeOssContext = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.CODE_OSS_CONTEXT_CHANNEL,
+  payload: DesktopEditorContext,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.setCodeOssContext")(function* (context) {
+    const window = yield* (yield* ElectronWindow.ElectronWindow).main;
+    if (Option.isSome(window) && !window.value.isDestroyed()) {
+      CodeOssSurface.setEditorContext(window.value, context);
+    }
+  }),
+});
+
+export const openCodeOssFile = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.CODE_OSS_OPEN_CHANNEL,
+  payload: DesktopEditorOpenRequest,
+  result: Schema.NullOr(Schema.String),
+  handler: ({ threadId, location }) =>
+    Effect.promise(() =>
+      CodeOssSurface.runEditorAction(threadId, { type: "open", location }).then(
+        (result) => (result.type === "error" ? result.message : null),
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      ),
+    ),
 });
 
 export const setCodeOssSurface = DesktopIpc.makeIpcMethod({

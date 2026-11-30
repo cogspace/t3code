@@ -4,8 +4,10 @@ import { observeResize } from "~/lib/observeResize";
 
 export function CodeOssPanel({
   workspace,
+  threadId,
   visible,
 }: {
+  readonly threadId: string;
   readonly workspace: string | undefined;
   readonly visible: boolean;
 }) {
@@ -35,10 +37,15 @@ export function CodeOssPanel({
         const width = Math.min(window.innerWidth, rect.right) - x;
         const height = Math.min(window.innerHeight, rect.bottom) - y;
         const scale = window.devicePixelRatio;
-        const popupHasFocus = document.activeElement?.closest(
+        const focusedPopup = document.activeElement?.closest(
           '[role="menu"], [role="dialog"], [role="alertdialog"]',
         );
-        if (width <= 0 || height <= 0 || document.visibilityState === "hidden" || popupHasFocus) {
+        if (
+          width <= 0 ||
+          height <= 0 ||
+          document.visibilityState === "hidden" ||
+          (focusedPopup && !focusedPopup.contains(element))
+        ) {
           if (!previous) return;
           previous = "";
           void bridge.setSurface({ owner }).catch(() => {});
@@ -51,7 +58,7 @@ export function CodeOssPanel({
           if (!disposed) setStatus({ workspace, error });
         };
         void bridge
-          .setSurface({ owner, workspace, bounds: { x, y, width, height, scale } })
+          .setSurface({ owner, workspace, threadId, bounds: { x, y, width, height, scale } })
           .then(finish, (cause: unknown) =>
             finish(cause instanceof Error ? cause.message : String(cause)),
           );
@@ -74,7 +81,7 @@ export function CodeOssPanel({
       document.removeEventListener("transitionend", publish);
       void bridge.setSurface({ owner }).catch(() => {});
     };
-  }, [owner, visible, workspace]);
+  }, [owner, threadId, visible, workspace]);
 
   return (
     <div ref={slot} data-code-oss-panel className="relative flex min-h-0 flex-1 bg-background">

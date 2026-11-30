@@ -8,6 +8,7 @@ import product from '../../platform/product/common/product.js';
 import { INativeWindowConfiguration, IWindowsConfiguration } from '../../platform/window/common/window.js';
 import { Workbench } from '../browser/workbench.js';
 import { NativeWindow } from './window.js';
+import { connectT3Editor } from './t3WorkbenchEditor.js';
 import { setFullscreen } from '../../base/browser/browser.js';
 import { domContentLoaded } from '../../base/browser/dom.js';
 import { onUnexpectedError } from '../../base/common/errors.js';
@@ -142,6 +143,9 @@ export class DesktopMain extends Disposable {
 
 		// Window
 		this._register(instantiationService.createInstance(NativeWindow));
+		if (this.configuration.t3EmbeddedWorkbench) {
+			this._register(connectT3Editor(instantiationService));
+		}
 	}
 
 	private applyWindowZoomLevel(configurationService: IConfigurationService) {

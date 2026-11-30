@@ -5,7 +5,7 @@ import { type ReactElement } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { commands, page, userEvent } from "vite-plus/test/browser";
 
-import { act, render } from "../../test/render";
+import { act, render, stubGlobal } from "../../test/render";
 import "../index.css";
 
 import { filesystemEnvironment } from "../state/filesystem";
@@ -98,6 +98,14 @@ vi.mock(import("../state/filesystem"), async (original) => {
       environmentId === deniedEnvironmentId
         ? { canReadFiles: false, isPending: false, error: null }
         : actual.useFilesystemReadAccess(environmentId)) as never,
+  };
+});
+vi.mock(import("../state/primaryEnvironment"), async (original) => {
+  const actual = await original();
+  const { Atom } = await import("effect/reactivity");
+  return {
+    ...actual,
+    localEnvironmentIdAtom: Atom.make(EnvironmentId.make("workspace")),
   };
 });
 const threadWorktrees = vi.hoisted(() => new Map<string, string>());
@@ -614,6 +622,24 @@ describe("ChatMarkdown workspace file opens", () => {
     environmentId: EnvironmentId.make("workspace"),
     threadId: ThreadId.make("thread"),
   };
+
+  it("opens a local workspace file link in Code - OSS at the cited position", async () => {
+    setup();
+    threadWorktrees.set(threadRef.threadId, "/scratch/thread");
+    const openFile = vi.fn().mockResolvedValue(null);
+    using _bridge = stubGlobal("desktopBridge", { codeOss: { openFile } });
+    using preview = vi.spyOn(useRightPanelStore.getState(), "openFile");
+    await using screen = await renderText("[Source](/scratch/thread/src/a.ts:7:3)", {
+      cwd: "/scratch/thread",
+      threadRef,
+    });
+    await act(async () => screen.container.querySelector("a")!.click());
+    expect(openFile).toHaveBeenCalledExactlyOnceWith({
+      threadId: threadRef.threadId,
+      location: { path: "/scratch/thread/src/a.ts", line: 7, column: 3 },
+    });
+    expect(preview).not.toHaveBeenCalled();
+  });
 
   it("keeps a newer absolute file open when an earlier repo-relative lookup finishes", async () => {
     setup();

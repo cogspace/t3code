@@ -111,6 +111,16 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   ...(codeOssAvailable
     ? {
         codeOss: {
+          setContext: (context) =>
+            ipcRenderer.invoke(IpcChannels.CODE_OSS_CONTEXT_CHANNEL, context),
+          openFile: (request) => ipcRenderer.invoke(IpcChannels.CODE_OSS_OPEN_CHANNEL, request),
+          onOpen: (listener) => {
+            const handle = (_event: Electron.IpcRendererEvent, threadId: unknown) => {
+              if (typeof threadId === "string") listener(threadId);
+            };
+            ipcRenderer.on(IpcChannels.CODE_OSS_ACTIVATE_CHANNEL, handle);
+            return () => ipcRenderer.removeListener(IpcChannels.CODE_OSS_ACTIVATE_CHANNEL, handle);
+          },
           setSurface: (surface) =>
             ipcRenderer.invoke(IpcChannels.CODE_OSS_SURFACE_CHANNEL, surface),
         },
