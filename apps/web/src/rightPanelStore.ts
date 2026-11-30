@@ -22,6 +22,7 @@ import type { ChatFileAttachment } from "./types";
 
 const RIGHT_PANEL_KINDS = [
   "diff",
+  "editor",
   "files",
   "file",
   "preview",
@@ -57,6 +58,7 @@ export type RightPanelSurface =
       splitDirection?: "horizontal" | "vertical";
     }
   | { id: "diff"; kind: "diff" }
+  | { id: "editor"; kind: "editor" }
   | {
       id: "files";
       kind: "files";
@@ -295,6 +297,8 @@ const singletonSurface = (
   switch (kind) {
     case "diff":
       return { id: "diff", kind };
+    case "editor":
+      return { id: "editor", kind };
     case "files":
       return { id: "files", kind };
     case "pull-requests":

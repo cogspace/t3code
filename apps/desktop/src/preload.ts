@@ -103,7 +103,19 @@ function unwrapEnsureSshEnvironmentResult(result: unknown) {
   return result as Awaited<ReturnType<DesktopBridge["ensureSshEnvironment"]>>;
 }
 
+const codeOssAvailable =
+  clientPlatform === "linux" &&
+  ipcRenderer.sendSync(IpcChannels.CODE_OSS_AVAILABLE_CHANNEL) === true;
+
 contextBridge.exposeInMainWorld("desktopBridge", {
+  ...(codeOssAvailable
+    ? {
+        codeOss: {
+          setSurface: (surface) =>
+            ipcRenderer.invoke(IpcChannels.CODE_OSS_SURFACE_CHANNEL, surface),
+        },
+      }
+    : {}),
   getDatabaseMigrationProgress: () =>
     ipcRenderer.invoke(IpcChannels.GET_DATABASE_MIGRATION_PROGRESS_CHANNEL),
   getAppBranding: () => {

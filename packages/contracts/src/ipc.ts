@@ -1116,7 +1116,26 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
+export const DesktopCodeOssSurface = Schema.Union([
+  Schema.Struct({
+    owner: TrimmedNonEmptyString,
+    workspace: TrimmedNonEmptyString,
+    bounds: Schema.Struct({
+      x: Schema.Finite,
+      y: Schema.Finite,
+      width: Schema.Finite,
+      height: Schema.Finite,
+      scale: Schema.Finite,
+    }),
+  }),
+  Schema.Struct({ owner: TrimmedNonEmptyString }),
+]);
+export type DesktopCodeOssSurface = typeof DesktopCodeOssSurface.Type;
+
 export interface DesktopBridge {
+  codeOss?: {
+    readonly setSurface: (surface: DesktopCodeOssSurface) => Promise<string | null>;
+  };
   getAppBranding: () => DesktopAppBranding | null;
   getDatabaseMigrationProgress?: () => Promise<DatabaseMigrationProgress | null>;
   /** `null` until the desktop host has read the login shell's environment; ask again later. */

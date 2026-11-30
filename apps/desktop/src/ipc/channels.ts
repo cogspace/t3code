@@ -1,3 +1,5 @@
+export const CODE_OSS_AVAILABLE_CHANNEL = "desktop:code-oss-available";
+export const CODE_OSS_SURFACE_CHANNEL = "desktop:code-oss-surface";
 export const PICK_FOLDER_CHANNEL = "desktop:pick-folder";
 export const TO_LOCAL_BACKEND_PATH_CHANNEL = "desktop:to-local-backend-path";
 export const SET_NOTIFICATION_BADGE_CHANNEL = "desktop:set-notification-badge";

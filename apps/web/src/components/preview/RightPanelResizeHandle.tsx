@@ -14,6 +14,7 @@ interface Props extends Pick<
 export function RightPanelResizeHandle({ handlers, className, label, ...separatorProps }: Props) {
   return (
     <div
+      data-right-panel-resize-handle
       role="separator"
       aria-label={label}
       aria-orientation="vertical"

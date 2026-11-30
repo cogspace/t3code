@@ -48,6 +48,7 @@ import { CSS } from "@dnd-kit/utilities";
 import {
   Bot,
   CircleDotIcon,
+  CodeXml,
   Smartphone,
   ChevronDown,
   ChevronLeft,
@@ -171,6 +172,7 @@ export interface RightPanelTabsProps {
   onAddTerminal: () => void;
   onAddDiff: () => void;
   onAddFiles: () => void;
+  onAddEditor?: (() => void) | undefined;
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
   onAddDevice: () => void;
@@ -353,6 +355,7 @@ function RightPanelEmptyState(props: {
   onAddTerminal: () => void;
   onAddDiff: () => void;
   onAddFiles: () => void;
+  onAddEditor?: (() => void) | undefined;
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
   onAddDevice: () => void;
@@ -381,6 +384,18 @@ function RightPanelEmptyState(props: {
       disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.browser),
       onClick: props.onAddBrowser,
     },
+    ...(props.onAddEditor
+      ? [
+          {
+            label: msg("Editor"),
+            icon: CodeXml,
+            shortcut: "E",
+            available: true,
+            disabledReason: "",
+            onClick: props.onAddEditor,
+          },
+        ]
+      : []),
     {
       label: msg("Terminal"),
       icon: TerminalSquare,
@@ -643,6 +658,8 @@ function surfaceTitle(
         surface,
         resolve(msg("Thread on {label}", { label: surface.label })),
       );
+    case "editor":
+      return resolve(msg("Editor"));
     case "preview": {
       const snapshot = surface.resourceId ? sessions[surface.resourceId] : null;
       if (!snapshot || snapshot.navStatus._tag === "Idle") return resolve(msg("Browser"));
@@ -704,6 +721,8 @@ function SurfaceIcon({
   pullRequestStatusSeed: PullRequestTabStatusSeed | undefined;
 }) {
   switch (surface.kind) {
+    case "editor":
+      return <CodeXml className="size-3 shrink-0" />;
     case "preview":
       return <PreviewFavicon capturedUrl={previewCapturedUrl} url={previewUrl} />;
     case "diff":
@@ -1276,6 +1295,18 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       disabledReason: messages(SURFACE_DISABLED_REASONS.browser),
       onClick: props.onAddBrowser,
     },
+    ...(props.onAddEditor
+      ? [
+          {
+            label: msg("Editor"),
+            icon: CodeXml,
+            shortcut: "E",
+            available: true,
+            disabledReason: "",
+            onClick: props.onAddEditor,
+          },
+        ]
+      : []),
     {
       label: msg("Terminal"),
       icon: TerminalSquare,
@@ -1826,6 +1857,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddTerminal={props.onAddTerminal}
             onAddDiff={props.onAddDiff}
             onAddFiles={props.onAddFiles}
+            onAddEditor={props.onAddEditor}
             onAddPullRequest={props.onAddPullRequest}
             onAddPullRequests={props.onAddPullRequests}
             onAddDevice={props.onAddDevice}

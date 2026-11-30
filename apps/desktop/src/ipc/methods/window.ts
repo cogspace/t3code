@@ -1,5 +1,6 @@
 import {
   ContextMenuItemSchema,
+  DesktopCodeOssSurface,
   ContextMenuSource,
   DesktopAppBrandingSchema,
   DatabaseMigrationProgress,
@@ -47,6 +48,7 @@ import * as ElectronShell from "../../electron/ElectronShell.ts";
 import * as ElectronTheme from "../../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as Electron from "electron";
+import * as CodeOssSurface from "../../window/CodeOssSurface.ts";
 import { msg } from "gt-i18n";
 import * as MacPermissions from "../../permissions/MacPermissions.ts";
 import { safariPermissionCheck } from "../../preview/BrowserImport/SafariPermission.ts";
@@ -83,6 +85,32 @@ export const getDatabaseMigrationProgress = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.window.getDatabaseMigrationProgress")(function* () {
     const state = yield* DesktopState.DesktopState;
     return yield* Ref.get(state.databaseMigrationProgress);
+  }),
+});
+
+export const codeOssAvailable = DesktopIpc.makeSyncIpcMethod({
+  channel: IpcChannels.CODE_OSS_AVAILABLE_CHANNEL,
+  result: Schema.Boolean,
+  handler: Effect.fn("desktop.ipc.window.codeOssAvailable")(function* () {
+    const { platform } = yield* DesktopEnvironment.DesktopEnvironment;
+    return CodeOssSurface.codeOssAvailable(platform);
+  }),
+});
+
+export const setCodeOssSurface = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.CODE_OSS_SURFACE_CHANNEL,
+  payload: DesktopCodeOssSurface,
+  result: Schema.NullOr(Schema.String),
+  handler: Effect.fn("desktop.ipc.window.setCodeOssSurface")(function* (surface) {
+    const window = yield* (yield* ElectronWindow.ElectronWindow).main;
+    if (Option.isNone(window) || window.value.isDestroyed()) return null;
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    return yield* Effect.promise(() =>
+      CodeOssSurface.setCodeOssSurface(window.value, surface, environment).then(
+        () => null,
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      ),
+    );
   }),
 });
 
